@@ -25,6 +25,7 @@ TIME_COLS = ("in", "time_s", "start", "entrada", "inicio")
 class Marker:
     t: float
     label: str = ""
+    frame_quantized: bool = False   # vino de timecode: `t` es el INICIO del frame que contiene el golpe
 
 
 def _read_text(path: Path) -> str:
@@ -73,7 +74,8 @@ def read_markers(path: str | Path, fps="25") -> list[Marker]:
         v = (r.get(tcol) or "").strip()
         if not v:
             continue
-        t = timecode_to_seconds(v, fr) if ":" in v or ";" in v else float(v)
-        out.append(Marker(t, (r.get(ncol) or "").strip() if ncol else ""))
+        tc = ":" in v or ";" in v
+        t = timecode_to_seconds(v, fr) if tc else float(v)
+        out.append(Marker(t, (r.get(ncol) or "").strip() if ncol else "", frame_quantized=tc))
     out.sort(key=lambda m: m.t)
     return out

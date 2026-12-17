@@ -12,11 +12,13 @@ Detectores:
   kick_grid     grilla ajustada sobre bombos + fase del compás (propio, el del producto)
 
 Columnas:
-  ±1fr%     marcas manuales con un detector a ≤ 1 frame
+  =fr%      marcas con el detector (alineado 'previous') en el MISMO frame — solo con marcas de Premiere (timecode)
+  ±1fr%     marcas manuales con un detector a ≤ 1 frame (con timecode: diferencia de frames ≤ 1)
   Rec70%    marcas con un detector a ≤ 70 ms
   Prec70%   detecciones (dentro de los tramos marcados) con una marca a ≤ 70 ms
   Omit      marcas sin detector cerca      Extra  detecciones sin marca cerca
   Bias ms   + tarde / − temprano           Jit ms dispersión (MAD)
+            (con timecode, los ms se miden contra el centro del frame marcado)
   Miss ms   distancia mediana de las marcas falladas (300–600 ms = saltó a otro tiempo)
   "1"%      marcas "1"/"F" con un downbeat de la grilla a ≤ 70 ms (solo kick_grid)
 
@@ -38,16 +40,16 @@ import numpy as np
 warnings.filterwarnings("ignore", message="Mean of empty slice")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from pulso.analysis import PRESETS, analyze_signal  # noqa: E402
+from pulso.analysis import PRESETS, analyze_signal, parse_fps  # noqa: E402
 from pulso.audio_io import encoder_offset_for, load_audio  # noqa: E402
 from pulso.detectors import full_beats, full_onsets, kick_attack  # noqa: E402
 from pulso.markers_io import read_markers  # noqa: E402
 from pulso.metrics import downbeat_accuracy, evaluate  # noqa: E402
 
 AUDIO_EXT = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac")
-COLS = ["pct_1fr", "recall_70", "precision_70", "omit", "extra", "bias_ms", "jitter_ms", "miss_ms"]
+COLS = ["pct_frame", "pct_1fr", "recall_70", "precision_70", "omit", "extra", "bias_ms", "jitter_ms", "miss_ms"]
 ONE_HDR = '"1"%'
-HDR = ["±1fr%", "Rec70%", "Prec70%", "Omit", "Extra", "Bias ms", "Jit ms", "Miss ms"]
+HDR = ["=fr%", "±1fr%", "Rec70%", "Prec70%", "Omit", "Extra", "Bias ms", "Jit ms", "Miss ms"]
 
 
 def find_audio(d: Path) -> Path | None:
@@ -69,6 +71,9 @@ def run_track(d: Path) -> list[dict]:
     markers = read_markers(d / "markers.csv", fps)
     ref = np.array([m.t for m in markers])
     ref_db = np.array([m.t for m in markers if m.label.upper() in ("1", "F")])
+    quant = bool(markers) and all(m.frame_quantized for m in markers)
+    if quant:   # los "1" también: contra el centro del frame marcado
+        ref_db = ref_db + float(1 / parse_fps(fps)) / 2
     y, sr = load_audio(audio)
     off = encoder_offset_for(audio)
 
@@ -83,7 +88,7 @@ def run_track(d: Path) -> list[dict]:
     times = {"full_onsets": dt_on, "full_beats": dt_bt, "kick_attack": dt_k, "kick_grid": dt_g}
 
     for name, det in dets.items():
-        m = evaluate(np.asarray(det) + off, ref, fps=fps)
+        m = evaluate(np.asarray(det) + off, ref, fps=fps, ref_frame_quantized=quant)
         m.update(track=d.name, detector=name, secs=times[name],
                  one_pct=downbeat_accuracy(grid_db + off, ref_db) if name == "kick_grid" else float("nan"))
         rows.append(m)

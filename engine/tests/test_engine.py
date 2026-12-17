@@ -392,3 +392,34 @@ def test_encoder_offset_moves_kicks_with_grid(tmp_path, monkeypatch):
     assert sum(x["has_kick"] for x in b["beats"]) == sum(x["has_kick"] for x in a["beats"])
     assert [(r["start_s"], r["end_s"]) for r in b["regions"]] == \
            [(round(r["start_s"] + 0.05, 3), round(r["end_s"] + 0.05, 3)) for r in a["regions"]]
+
+
+# ---------------------------------------------------------------- marcas de Premiere (alineadas al inicio del frame)
+
+def test_markers_from_timecode_are_frame_quantized(tmp_path):
+    p = tmp_path / "m.csv"
+    p.write_text("Marker Name,Description,In,Out,Duration,Marker Type\n1,,00:00:01:05,00:00:01:05,00:00:00:00,Comment\n")
+    assert read_markers(p, "25")[0].frame_quantized
+    q = tmp_path / "s.csv"
+    q.write_text("time_s,label\n1.2,1\n")
+    assert not read_markers(q)[0].frame_quantized
+
+
+def test_evaluate_frame_quantized_refs():
+    from pulso.metrics import evaluate
+    rng = np.random.default_rng(3)
+    attacks = np.sort(rng.uniform(0, 60, 120)) + np.arange(120) * 0.5        # golpes reales, sub-frame
+    pos = (attacks * 25) % 1.0                                               # fuera de la franja de tolerancia
+    attacks = attacks - np.where(pos > 1 - 0.0005 * 25, 0.002, 0.0)          # de 0,5 ms de `previous` (§5)
+    exact = np.floor(attacks * 25) / 25                                      # marcas en el frame del golpe
+    early = exact - 1 / 25                                                   # marcas un frame antes
+    m = evaluate(attacks, exact, fps="25", ref_frame_quantized=True)
+    assert m["pct_frame"] == 100.0 and m["pct_1fr"] == 100.0
+    assert abs(m["bias_ms"]) < 5                                             # se mide contra el centro del frame
+    m = evaluate(attacks, early, fps="25", ref_frame_quantized=True)
+    assert m["pct_frame"] == 0.0 and m["pct_1fr"] == 100.0                   # un frame de diferencia es ±1
+    late = attacks + 0.030                                                   # detector 30 ms tarde
+    m = evaluate(late, exact, fps="25", ref_frame_quantized=True)
+    assert 10 < m["pct_frame"] < 45                                          # solo ~25 % sigue en el frame correcto
+    m = evaluate(attacks, attacks, fps="25")                                 # sin cuantizar: como siempre
+    assert np.isnan(m["pct_frame"]) and m["pct_1fr"] == 100.0
