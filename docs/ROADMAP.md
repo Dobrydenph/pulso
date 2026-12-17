@@ -8,6 +8,8 @@ Cada etapa tiene criterio de salida. No se pasa a la siguiente sin cumplirlo.
 - [x] Resultado sintético: `kick_grid` 100 % en ±1 frame, error máx < 1 ms, "1" y frases correctos en los 4 casos
       (incluye bajo en contratiempo, clap fuerte, intro larga con redoble). Tema de 6 min: 0,6 s.
       **Ojo:** el audio sintético es fácil. La prueba real es el golden dataset.
+- [x] Tarea 001 hecha (`docs/tareas/001-correcciones-revision.md`): correcciones de grilla, benchmark con
+      `meta.json` real, paso grueso de BPM 0,01 (caso de 12 min), menores. 148 tests pasan. `algorithm_version` 0.1.2.
 - [ ] Armar golden dataset de 10–15 temas reales (ver `golden-dataset.md`).
 - [ ] Incluir 2–3 temas también en MP3 y AAC para medir el desfase contra Premiere.
 - [ ] Correr benchmark y ajustar.

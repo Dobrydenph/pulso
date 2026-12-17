@@ -58,8 +58,8 @@ def read_markers(path: str | Path, fps="25") -> list[Marker]:
     path = Path(path)
     fr = parse_fps(fps)
     text = _read_text(path)
-    sample = text[:2000]
-    delim = "\t" if sample.count("\t") > sample.count(",") else ","
+    header = text.split("\n", 1)[0]   # solo el encabezado: los comentarios pueden tener muchas comas
+    delim = "\t" if header.count("\t") > header.count(",") else ","
     rows = list(csv.DictReader(io.StringIO(text), delimiter=delim))
     if not rows:
         return []

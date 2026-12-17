@@ -46,6 +46,11 @@ def seconds_to_ticks(t: float) -> int:
     return int(round(t * TICKS_PER_SECOND))
 
 
+def frame_to_ticks(n: int, fps: Fraction) -> int:
+    """Ticks del inicio del frame n, exacto (sin pasar por float). A 29,97 un frame son 8.475.667.200 ticks."""
+    return round(Fraction(n) * TICKS_PER_SECOND / fps)
+
+
 def snap_to_frame(t: float, fps: Fraction, mode: str = "previous") -> tuple[int, float]:
     """Devuelve (número de frame, tiempo en s del frame).
 
@@ -81,8 +86,12 @@ def analyze_signal(y: np.ndarray, sr: int, preset: str = "auto") -> dict:
     fit = fit_grid(kr.times, kr.strength, bpm_range=cfg["bpm_range"])
     warnings: list[str] = []
     if fit is None:
-        return {"schema_version": SCHEMA_VERSION, "algorithm_version": ALGORITHM_VERSION,
-                "tempo": None, "beats": [], "warnings": ["No encontré suficientes golpes de bombo."]}
+        msg = "No encontré suficientes golpes de bombo."
+        return {"schema_version": SCHEMA_VERSION, "algorithm_version": ALGORITHM_VERSION, "preset": preset,
+                "source": {"sample_rate": sr, "duration_s": duration, "analyzed_range_s": [0.0, duration]},
+                "tempo": None, "meter": None, "kick_onsets_s": [round(float(t), 6) for t in kr.times],
+                "corrections": [], "beats": [], "regions": [],
+                "summary_text": msg, "warnings": [msg]}
 
     beats = fit.beats(duration)
     hk = kick_presence(beats, kr.times)
@@ -117,11 +126,11 @@ def analyze_file(path: str, preset: str = "auto", fps: str | None = None, align:
     a.setdefault("source", {})
     a["source"].update({"path": str(Path(path).resolve()), "content_hash": content_hash(path),
                         "decoder": decoder_info(path)})
-    a["analysis_id"] = secrets.token_hex(3)  # identifica los marcadores de esta corrida: [PULSO a7f3c2]
-    key = json.dumps([a["source"]["content_hash"], a["algorithm_version"], preset,
-                      PRESETS[preset], a["source"]["decoder"]], sort_keys=True, default=str)
-    a["cache_key"] = "sha256:" + hashlib.sha256(key.encode()).hexdigest()
+    a["analysis_id"] = secrets.token_hex(6)  # identifica los marcadores de esta corrida: [PULSO 3f9a1c07b2e4]
     off = encoder_offset_for(path)
+    key = json.dumps([a["source"]["content_hash"], a["algorithm_version"], preset,
+                      PRESETS[preset], a["source"]["decoder"], off], sort_keys=True, default=str)
+    a["cache_key"] = "sha256:" + hashlib.sha256(key.encode()).hexdigest()
     if off and a.get("tempo"):
         a["tempo"]["first_beat_s"] += off
         a["source"]["encoder_offset_s"] = off
@@ -174,7 +183,7 @@ def with_frames(a: dict, fps, align: str = "previous") -> dict:
     for b in a["beats"]:
         n, tf = snap_to_frame(b["t"], fr, align)
         b["frame"] = n
-        b["ticks"] = seconds_to_ticks(b["t"] if align == "exact" else tf)
+        b["ticks"] = seconds_to_ticks(b["t"]) if align == "exact" else frame_to_ticks(n, fr)
     return a
 
 

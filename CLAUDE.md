@@ -61,6 +61,8 @@ Leé este archivo entero antes de cada tarea. Después leé `docs/PRD.md` y el d
      abierto de launchd (`launch_activate_socket`). Si hiciera `bind()` al mismo puerto, chocaría con
      "dirección en uso". El motor tiene que soportar los dos modos: socket heredado de launchd o `bind()` propio
      (desarrollo local, o si la activación por socket no funciona en Python).
+     Ojo: Python no expone `launch_activate_socket`. En Etapa 2 hace falta llamarla con `ctypes` sobre
+     `libSystem` para recibir el descriptor del socket (y armar el `socket.socket` con `fileno=`).
    - Si la activación por socket no funciona: `KeepAlive = {SuccessfulExit: false}` (reinicia solo si se cae,
      no si se cierra bien) + `ThrottleInterval` ≥ 10 s, para que un bug de arranque no entre en loop.
      **Nunca `KeepAlive: true` a secas.**

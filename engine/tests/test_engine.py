@@ -304,3 +304,77 @@ def test_benchmark_reads_meta_preset_and_fps(tmp_path):
     assert a["meter"]["bars_per_phrase"] == 4          # el de hiphop, no el de auto (8)
     grid = next(r for r in rows if r["detector"] == "kick_grid")
     assert grid["pct_1fr"] == 100.0
+
+
+# ---------------------------------------------------------------- tarea 001, bloque D
+
+def _write_wav(path, y, sr):
+    import soundfile as sf
+    sf.write(path, y, sr)
+    return path
+
+
+def test_cache_key_includes_encoder_offset_and_long_analysis_id(tmp_path, monkeypatch):
+    from pulso import audio_io
+    from pulso.analysis import analyze_file
+    y, sr, _ = render(CASES[0])
+    p = _write_wav(tmp_path / "a.wav", y, sr)
+    a = analyze_file(str(p))
+    monkeypatch.setitem(audio_io.ENCODER_OFFSET_S, ".wav", 0.010)
+    b = analyze_file(str(p))
+    assert a["cache_key"] != b["cache_key"]
+    assert len(a["analysis_id"]) == 12 and a["analysis_id"] != b["analysis_id"]
+
+
+def test_no_grid_still_reports_duration_and_summary():
+    sr = 48000
+    a = analyze_signal(np.zeros(sr * 5, np.float32), sr)
+    assert a["tempo"] is None and a["beats"] == []
+    assert a["source"]["duration_s"] == 5.0
+    assert "No encontré suficientes golpes de bombo" in a["summary_text"]
+
+
+def test_click_track_does_not_import_soundfile(tmp_path):
+    import subprocess
+    import sys
+    import wave
+    code = ("import sys, pulso.click_track as c; "
+            f"c.write_click_track({str(tmp_path / 'c.wav')!r}, "
+            "[{'t': 0.5, 'level': 'phrase', 'has_kick': True}], 1.0); "
+            "print('soundfile' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"            # soundfile es solo-dev
+    with wave.open(str(tmp_path / "c.wav")) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 3, 48000)
+        raw = np.frombuffer(w.readframes(w.getnframes()), np.uint8).reshape(-1, 3)
+    pcm = (raw[:, 0].astype(np.int32) | (raw[:, 1].astype(np.int32) << 8)
+           | (raw[:, 2].astype(np.int32) << 16))
+    pcm = np.where(pcm >= 1 << 23, pcm - (1 << 24), pcm) / float((1 << 23) - 1)
+    ref = render_clicks([{"t": 0.5, "level": "phrase", "has_kick": True}], 1.0, 48000)
+    assert len(pcm) == len(ref)
+    assert np.abs(pcm - ref).max() < 2 / (1 << 23)
+    assert np.flatnonzero(np.abs(pcm) > 1e-6)[0] == np.flatnonzero(np.abs(ref) > 1e-6)[0]   # mismo sample de inicio
+
+
+def test_read_tab_csv_with_commas_in_comments(tmp_path):
+    head = "Marker Name\tDescription\tIn\tOut\tDuration\tMarker Type\n"
+    rows = "".join(f"{i}\tbombo, clap, hat, voz, fx, riser, sub, pad, vox, crash, tom\t00:00:{i:02d}:00\t00:00:{i:02d}:00\t00:00:00:00\tComment\n"
+                   for i in range(1, 40))
+    p = tmp_path / "m.csv"
+    p.write_bytes((head + rows).encode("utf-16"))
+    ms = read_markers(p, "25")
+    assert [m.t for m in ms] == [float(i) for i in range(1, 40)]
+
+
+def test_frame_to_ticks_exact_2997_at_3h():
+    from pulso.analysis import TICKS_PER_SECOND, frame_to_ticks
+    fr = Fraction(30000, 1001)
+    per_frame = Fraction(TICKS_PER_SECOND) / fr
+    assert per_frame.denominator == 1                 # 8.475.667.200 ticks por frame, exacto
+    n0 = int(3 * 3600 * fr)
+    for n in range(n0, n0 + 500):
+        assert frame_to_ticks(n, fr) == n * per_frame.numerator
+    # with_frames usa la conversión exacta cuando alinea a frame
+    a = {"beats": [{"t": float(Fraction(n) / fr) + 0.003, "level": "beat"} for n in range(n0, n0 + 500)]}
+    a = with_frames(a, "30000/1001", "previous")
+    assert all(b["ticks"] == b["frame"] * per_frame.numerator for b in a["beats"])
