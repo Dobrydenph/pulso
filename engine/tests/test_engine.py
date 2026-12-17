@@ -1,0 +1,206 @@
+"""Tests con audio sintético: la verdad se conoce al sample."""
+import csv
+import io
+from fractions import Fraction
+
+import numpy as np
+import pytest
+
+from pulso.analysis import (analyze_signal, apply_correction, filter_density, parse_fps,
+                            seconds_to_ticks, snap_to_frame, with_frames)
+from pulso.click_track import render_clicks
+from pulso.detectors import kick_attack
+from pulso.markers_io import read_markers, timecode_to_seconds
+from pulso.synth import CASES, render
+
+FRAME_25 = 1 / 25
+
+
+@pytest.fixture(scope="module", params=CASES, ids=[c.name for c in CASES])
+def case(request):
+    y, sr, truth = render(request.param)
+    return request.param, y, sr, truth, analyze_signal(y, sr)
+
+
+def _nearest_err(det, ref):
+    det = np.asarray(det)
+    return np.array([det[np.argmin(np.abs(det - r))] - r for r in ref])
+
+
+# ---------------------------------------------------------------- precisión de la grilla
+
+def test_bpm_exact(case):
+    c, *_, a = case
+    assert abs(a["tempo"]["bpm"] - c.bpm) < 0.01
+
+
+def test_grid_within_2ms(case):
+    _, _, _, truth, a = case
+    err = _nearest_err([b["t"] for b in a["beats"]], truth.beats)
+    assert np.abs(err).max() < 0.002, f"error máx {np.abs(err).max()*1000:.2f} ms"
+
+
+def test_downbeats_correct(case):
+    _, _, _, truth, a = case
+    dbs = [b["t"] for b in a["beats"] if b["level"] in ("downbeat", "phrase")]
+    assert np.abs(_nearest_err(dbs, truth.downbeats)).max() < 0.005
+
+
+def test_phrases_correct(case):
+    _, _, _, truth, a = case
+    ph = [b["t"] for b in a["beats"] if b["level"] == "phrase"]
+    assert np.abs(_nearest_err(ph, truth.phrase_starts)).max() < 0.005
+
+
+def test_no_kick_regions_detected(case):
+    _, _, _, truth, a = case
+    regions = [(r["start_s"], r["end_s"]) for r in a["regions"]]
+    for s, e in truth.no_kick:
+        # el inicio puede ser antes (silencio previo a la música también es zona sin bombo)
+        assert any(rs <= s + 0.05 and abs(re - e) < 0.6 for rs, re in regions), (s, e, regions)
+
+
+def test_kick_attack_silent_in_breaks(case):
+    _, y, sr, truth, _ = case
+    kr = kick_attack(y, sr)
+    for s, e in truth.no_kick:
+        inside = kr.times[(kr.times > s + 0.05) & (kr.times < e - 0.05)]
+        assert len(inside) == 0, f"inventó {len(inside)} golpes en zona sin bombo"
+
+
+def test_kick_attack_onset_precision(case):
+    _, y, sr, truth, _ = case
+    kr = kick_attack(y, sr)
+    err = _nearest_err(kr.times, truth.kicks)
+    assert np.abs(err).max() < 0.005
+
+
+def test_deterministic(case):
+    _, y, sr, _, a = case
+    assert analyze_signal(y, sr)["beats"] == a["beats"]
+
+
+# ---------------------------------------------------------------- correcciones
+
+@pytest.fixture(scope="module")
+def house():
+    y, sr, truth = render(CASES[0])
+    return analyze_signal(y, sr), truth
+
+
+def test_shift_moves_one(house):
+    a, truth = house
+    b = apply_correction(a, "shift", n=1)
+    one_a = [x["t"] for x in a["beats"] if x["level"] != "beat"]
+    one_b = [x["t"] for x in b["beats"] if x["level"] != "beat"]
+    assert abs((one_b[0] - one_a[0]) - a["tempo"]["beat_period_s"]) < 1e-6 or one_b[0] < one_a[0]
+    back = apply_correction(b, "shift", n=-1)
+    assert [x["level"] for x in back["beats"]] == [x["level"] for x in a["beats"]]
+
+
+def test_set_one_here(house):
+    a, truth = house
+    target = truth.downbeats[9] + a["tempo"]["beat_period_s"]  # el usuario dice que el 1 es el "2"
+    b = apply_correction(a, "set_one_here", t=target + 0.01)
+    one = [x["t"] for x in b["beats"] if x["level"] != "beat"]
+    assert np.min(np.abs(np.array(one) - target)) < 0.002
+    ph = [x["t"] for x in b["beats"] if x["level"] == "phrase"]
+    assert np.min(np.abs(np.array(ph) - target)) < 0.002
+
+
+def test_double_half_roundtrip(house):
+    a, _ = house
+    d = apply_correction(a, "double")
+    assert abs(d["tempo"]["beat_period_s"] * 2 - a["tempo"]["beat_period_s"]) < 1e-12
+    h = apply_correction(d, "half")
+    assert abs(h["tempo"]["beat_period_s"] - a["tempo"]["beat_period_s"]) < 1e-12
+    ones = lambda z: [round(x["t"], 4) for x in z["beats"] if x["level"] != "beat"]
+    assert ones(h) == ones(a)
+
+
+def test_nudge_negative_keeps_downbeats(house):
+    a, _ = house
+    b = apply_correction(a, "nudge", ms=-300)  # empuja el primer beat a negativo
+    ones_a = np.array([x["t"] for x in a["beats"] if x["level"] != "beat"])
+    ones_b = np.array([x["t"] for x in b["beats"] if x["level"] != "beat"])
+    assert np.abs(_nearest_err(ones_b, ones_a[1:5] - 0.3)).max() < 1e-6
+
+
+def test_density(house):
+    a, _ = house
+    n = len(a["beats"])
+    assert len(filter_density(a, "beat")) == n
+    assert abs(len(filter_density(a, "bar")) - n / 4) <= 1
+    assert all(b["level"] == "phrase" for b in filter_density(a, "phrase"))
+
+
+# ---------------------------------------------------------------- tiempo de Premiere
+
+def test_parse_fps():
+    assert parse_fps("23.976") == Fraction(24000, 1001)
+    assert parse_fps("24000/1001") == Fraction(24000, 1001)
+    assert parse_fps(25) == Fraction(25)
+
+
+def test_snap_previous_never_late():
+    fps = Fraction(25)
+    for t in np.linspace(0, 10, 997):
+        n, tf = snap_to_frame(float(t), fps, "previous")
+        assert tf <= t + 0.0005 + 1e-12 and t - tf < FRAME_25
+
+
+def test_snap_previous_tolerance():
+    fps = Fraction(24)
+    edge = 101 / 24
+    assert snap_to_frame(edge - 0.0003, fps, "previous")[0] == 101   # ruido: no cae un frame atrás
+    assert snap_to_frame(edge - 0.002, fps, "previous")[0] == 100
+
+
+def test_snap_exact_frame_boundary():
+    fps = Fraction(30000, 1001)
+    t = float(Fraction(300) / fps)  # exactamente el frame 300
+    assert snap_to_frame(t, fps, "previous")[0] == 300
+
+
+def test_ticks():
+    assert seconds_to_ticks(1.0) == 254_016_000_000
+    assert seconds_to_ticks(1 / 25) == 10_160_640_000
+
+
+def test_with_frames(house):
+    a, _ = house
+    b = with_frames(a, "25", "previous")
+    for x in b["beats"][:20]:
+        assert x["frame"] == int(np.floor(x["t"] * 25 + 0.0005 * 25))
+
+
+# ---------------------------------------------------------------- click y marcadores
+
+def test_click_starts_on_sample():
+    sr = 48000
+    clicks = render_clicks([{"t": 1.0, "level": "downbeat", "has_kick": True}], 2.0, sr)
+    nz = np.flatnonzero(np.abs(clicks) > 1e-6)
+    assert abs(nz[0] - sr) <= 1
+
+
+def test_timecode():
+    assert timecode_to_seconds("00:00:01:00", Fraction(25)) == 1.0
+    assert abs(timecode_to_seconds("00:00:01:12", Fraction(25)) - 1.48) < 1e-9
+    # drop-frame 29.97: 00:01:00;02 es el frame 1800
+    assert abs(timecode_to_seconds("00:01:00;02", Fraction(30000, 1001)) - 1800 * 1001 / 30000) < 1e-9
+
+
+def test_read_premiere_style_csv(tmp_path):
+    text = "Marker Name\tDescription\tIn\tOut\tDuration\tMarker Type\n1\t\t00:00:02:05\t00:00:02:05\t00:00:00:00\tComment\n\t\t00:00:01:00\t00:00:01:00\t00:00:00:00\tComment\n"
+    p = tmp_path / "m.csv"
+    p.write_bytes(text.encode("utf-16"))
+    ms = read_markers(p, "25")
+    assert [round(m.t, 3) for m in ms] == [1.0, 2.2]
+    assert ms[1].label == "1"
+
+
+def test_read_simple_csv(tmp_path):
+    p = tmp_path / "m.csv"
+    p.write_text("time_s,label\n0.5,1\n1.0,b\n")
+    ms = read_markers(p)
+    assert [(m.t, m.label) for m in ms] == [(0.5, "1"), (1.0, "b")]
