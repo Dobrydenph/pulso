@@ -37,3 +37,19 @@ En sintéticos, shift da ≤ 0,1 ms. 44 temas tardan ~2 min con 6 procesos.
 
 Marcar en Premiere (ver `docs/golden-dataset.md`) los temas del grupo 2 con todos los "1", y dos del grupo 3
 golpe por golpe. Con eso, el primer arreglo del "1" tiene un tema del golden que lo justifica.
+
+## Verificación con el usuario (2026-12-17): Pine Needle Potion
+
+Era el candidato más fuerte del grupo 2: las 3 entradas del bombo tras silencio caen un tiempo antes del "1" de
+Pulso, y los cambios de acordes y crash también apuntaban un tiempo antes. **El usuario marcó el "1" de oído y
+coincide con Pulso** (2 marcas, mismo frame y 1 frame). El bombo entra en anacrusa: arranca en el 4 del compás
+anterior. Queda como `03_pine-needle-potion` en el golden.
+
+Consecuencias:
+- "Entradas tras silencio fuera del '1'" **no indica error**: las anacrusas son comunes. Queda como informativo.
+- El cambio de acordes / crash por posición del compás tampoco sirve como verdad: la caja y el clap en 2 y 4
+  disparan el detector de crash. Probado sobre Voices (acierta) y Fakie (señal demasiado débil).
+- El grupo 2 sigue sin un caso confirmado. Ningún arreglo del "1" está justificado todavía.
+
+Golden kick_grid (preset de cada meta.json): Voices =fr 56,2 / ±1fr 100 / "1" 100 · Fakie 100 / 100 / — ·
+Pine Needle 50 / 100 / "1" 100.

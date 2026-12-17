@@ -198,8 +198,8 @@ def problems(r: dict) -> list[str]:
     if r.get("trim_one_ok") is False:
         out.append("trim cambia el '1'")
     # entradas fuera de beat: informativo (puede ser un bajo que entra solo en un break), no se cuenta como problema
-    if r.get("entries_on_one", 0) < r.get("entries_on_beat", 0):
-        out.append(f"entradas fuera del '1' {r['entries_on_beat'] - r['entries_on_one']}/{r['entries_on_beat']}")
+    # entradas fuera del "1": informativo. Las anacrusas son comunes (golden 03_pine-needle-potion: el bombo entra
+    # en el 4 y el "1" de Pulso era correcto), así que no se cuenta como problema.
     for k in ("attack_hi_ms", "attack_mid_ms"):
         v = r.get(k)
         if v is not None and v == v and abs(v) > 5:
