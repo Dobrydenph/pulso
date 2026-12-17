@@ -86,7 +86,7 @@ Leé este archivo entero antes de cada tarea. Después leé `docs/PRD.md` y el d
                     │  IPC local: HTTP en 127.0.0.1 (ver "Seguridad del IPC")
                     ▼
 [engine/]  proceso nativo fuera de Adobe
-  Etapa 0–3: Python (numpy, scipy, soundfile, librosa*)
+  Etapa 0–3: Python (numpy, scipy; soundfile y librosa* solo en scripts/tests)
   Después:   Rust, solo cuando el algoritmo esté cerrado
 ```
 \* librosa (ISC) se usa en Etapa 0 para los detectores de referencia. El detector propio no debe depender de ella.
@@ -121,7 +121,7 @@ docs/
   adobe/                  documentación oficial de Adobe (la agrega el usuario)
 engine/
   src/pulso/
-    audio_io.py           lectura de audio (soundfile; afconvert en macOS para m4a/aac/mp3)
+    audio_io.py           lectura de audio (WAV con lector propio; afconvert en macOS para el resto)
     detectors.py          full_onsets, full_beats, kick_attack
     grid.py               ajuste de grilla, fase del compás, confianza (+ frases fijas de N compases, ya hecho:
                           se usa para encontrar el "1"; no se amplía sin un caso del golden que lo pida)

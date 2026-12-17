@@ -13,10 +13,12 @@ nunca se empaqueta ni se importa desde código de producto.
 | librosa | ISC | arrastra **soxr** (python-soxr / libsoxr: LGPL-2.1, verificar), numba (BSD), audioread (MIT) | **solo-dev** | pendiente |
 | matplotlib | PSF-based (permisiva) | — | **solo-dev** | pendiente |
 | pytest | MIT | — | **solo-dev** | pendiente |
-| afconvert | herramienta del sistema macOS | — (no se distribuye) | solo-dev | n/a |
+| afconvert | herramienta del sistema macOS (AudioToolbox) | — (no se distribuye: viene con macOS) | producto (Python, macOS) | n/a |
 
-**Hoy, todo lo que lee audio en el motor de Python es `solo-dev`.** Antes de distribuir algo (aunque sea una beta
-en Python), la lectura de audio pasa a AVFoundation/AudioToolbox (macOS) o a Symphonia (MPL-2.0) en Rust.
+**Lectura de audio del producto (Tarea 004):** WAV con un lector propio en `audio_io.py` (sin dependencias) y todo
+lo demás con `afconvert`, que usa AudioToolbox del sistema. `soundfile` queda solo en scripts y tests (extras
+`dev`/`bench`); un test verifica que nada de `src/pulso` importe paquetes solo-dev. En Rust: AudioToolbox o
+Symphonia (MPL-2.0).
 
 
 ## Prohibidas

@@ -1,6 +1,7 @@
 """Tests con audio sintético: la verdad se conoce al sample."""
 import csv
 import io
+import sys
 from fractions import Fraction
 
 import numpy as np
@@ -436,3 +437,77 @@ def test_evaluate_frame_quantized_refs():
     assert 10 < m["pct_frame"] < 45                                          # solo ~25 % sigue en el frame correcto
     m = evaluate(attacks, attacks, fps="25")                                 # sin cuantizar: como siempre
     assert np.isnan(m["pct_frame"]) and m["pct_1fr"] == 100.0
+
+
+# ---------------------------------------------------------------- tarea 004: lectura de audio sin soundfile
+
+@pytest.mark.parametrize("fmt,subtype,ext", [
+    ("WAV", "PCM_16", "wav"), ("WAV", "PCM_24", "wav"), ("WAV", "PCM_32", "wav"), ("WAV", "FLOAT", "wav"),
+    ("WAV", "DOUBLE", "wav"), ("WAV", "PCM_U8", "wav"), ("WAVEX", "PCM_24", "wav"), ("WAVEX", "FLOAT", "wav"),
+    ("AIFF", "PCM_24", "aiff"), ("FLAC", "PCM_24", "flac"), ("WAV", "IMA_ADPCM", "wav"),
+])
+def test_load_audio_matches_soundfile(tmp_path, fmt, subtype, ext):
+    """El lector propio (y afconvert para el resto) da exactamente las mismas muestras que soundfile."""
+    sf = pytest.importorskip("soundfile")
+    if ext != "wav" or subtype == "IMA_ADPCM":
+        if sys.platform != "darwin":
+            pytest.skip("AIFF/FLAC/códecs se decodifican con afconvert (macOS)")
+    from pulso.audio_io import load_audio
+    rng = np.random.default_rng(3)
+    x = np.clip(rng.standard_normal((44100, 2)) * 0.3, -1, 1)
+    x[:4] = [[1, -1], [-1, 1], [1, 1], [-1, -1]]          # extremos de escala
+    p = tmp_path / f"t.{ext}"
+    sf.write(p, x, 44100, format=fmt, subtype=subtype)
+    ref, sr_ref = sf.read(p, dtype="float32", always_2d=True)
+    y, sr = load_audio(p, mono=False)
+    assert sr == sr_ref and np.array_equal(y, ref)
+    ym, _ = load_audio(p)
+    assert np.array_equal(ym, ref.mean(axis=1))
+
+
+def _riff(chunks: list[tuple[bytes, bytes]], riff_size: int | None = None) -> bytes:
+    body = b"WAVE" + b"".join(cid + len(d).to_bytes(4, "little") + d + (b"\0" if len(d) & 1 else b"") for cid, d in chunks)
+    return b"RIFF" + (riff_size if riff_size is not None else len(body)).to_bytes(4, "little") + body
+
+
+def _fmt(tag=1, ch=1, sr=48000, bits=16):
+    return (tag.to_bytes(2, "little") + ch.to_bytes(2, "little") + sr.to_bytes(4, "little")
+            + (sr * ch * bits // 8).to_bytes(4, "little") + (ch * bits // 8).to_bytes(2, "little") + bits.to_bytes(2, "little"))
+
+
+def test_read_wav_skips_odd_chunks_and_handles_open_data_size(tmp_path):
+    from pulso.audio_io import read_wav
+    pcm = np.array([0, 16384, -32768, 32767], "<i2").tobytes()
+    # bloque desconocido de tamaño impar (con byte de relleno) antes de fmt y data
+    p = tmp_path / "a.wav"
+    p.write_bytes(_riff([(b"LIST", b"abc"), (b"fmt ", _fmt()), (b"data", pcm)]))
+    y, sr = read_wav(p)
+    assert sr == 48000 and np.array_equal(y[:, 0], np.array([0, 0.5, -1, 32767 / 32768], np.float32))
+    # grabación interrumpida: tamaño de data 0xFFFFFFFF → se lee hasta el final
+    raw = bytearray(_riff([(b"fmt ", _fmt()), (b"data", pcm)]))
+    i = raw.index(b"data") + 4
+    raw[i:i + 4] = (0xFFFFFFFF).to_bytes(4, "little")
+    p.write_bytes(bytes(raw))
+    assert len(read_wav(p)[0]) == 4
+
+
+def test_read_wav_rejects_what_it_cannot_read(tmp_path):
+    from pulso.audio_io import UnsupportedWav, read_wav
+    p = tmp_path / "b.wav"
+    p.write_bytes(b"not a wav at all")
+    with pytest.raises(UnsupportedWav):
+        read_wav(p)
+    p.write_bytes(_riff([(b"fmt ", _fmt(tag=0x0055)), (b"data", b"\0" * 8)]))   # MP3 dentro de WAV
+    with pytest.raises(UnsupportedWav):
+        read_wav(p)
+
+
+def test_product_code_never_imports_solo_dev_packages():
+    """CLAUDE.md §1: nada solo-dev (soundfile, librosa, matplotlib) se importa desde src/pulso."""
+    import subprocess
+    code = ("import sys, pkgutil, importlib, pulso\n"
+            "for m in pkgutil.walk_packages(pulso.__path__, 'pulso.'): importlib.import_module(m.name)\n"
+            "bad = [m for m in ('soundfile', 'librosa', 'matplotlib', 'soxr') if m in sys.modules]\n"
+            "print(','.join(bad))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "", f"código de producto importa paquetes solo-dev: {out}"

@@ -16,7 +16,7 @@
     "sample_rate": 48000,
     "duration_s": 362.4,
     "analyzed_range_s": [0.0, 362.4],
-    "decoder": { "tool": "soundfile", "…": "…" },
+    "decoder": { "tool": "pulso-wav 1", "…": "…" },
     "encoder_offset_s": 0.0
   },
   "preset": "auto",
@@ -86,7 +86,7 @@ Timeout del panel: 30 s para `/analyze`, 2 s para el resto.
 
 ## Reproducibilidad
 
-El JSON guarda en `source.decoder` la herramienta usada (`soundfile`, `afconvert`) y la versión de macOS,
+El JSON guarda en `source.decoder` la herramienta usada (`pulso-wav 1` = lector WAV propio, `afconvert`) y la versión de macOS,
 y en `cache_key` el hash de `content_hash + algorithm_version + preset + parámetros del preset + decoder +
 encoder_offset_s` (`CLAUDE.md` §1 regla 5). La clave de los marcadores agrega `fps`, `align`, los datos del clip
 y las correcciones (Etapa 1).
