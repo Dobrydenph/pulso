@@ -4,7 +4,8 @@ Referencias (para el benchmark, usan librosa):
   - full_onsets: ataques sobre todo el espectro.
   - full_beats:  rastreador de pulso genérico (proxy de herramientas tipo BeatEdit).
 Propio:
-  - kick_attack: ataques de bombo en graves, con refinamiento al inicio físico del golpe.
+  - kick_attack: ataques de bombo en graves, con refinamiento al inicio físico del golpe
+                 (en la banda del click/knock, 200–2500 Hz; si no hay ataque claro, en la señal completa).
 El detector final del producto es la grilla de `grid.py`, que usa kick_attack como entrada.
 """
 from __future__ import annotations
@@ -12,9 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from scipy.signal import butter, find_peaks, sosfiltfilt
 
 HOP_S = 0.001  # resolución de las envolventes: 1 ms
+ATTACK_BAND = (200.0, 2500.0)  # click + "knock" del bombo: arriba del bajo y del sub, abajo de los hi-hats
+ATTACK_MIN_RISE = 0.15         # log10: el ataque en banda tiene que subir ≥ 1,4× sobre los 8 ms previos
 
 
 # ---------------------------------------------------------------- referencias (librosa)
@@ -84,6 +88,40 @@ def _refine_attack(y: np.ndarray, sr: int, t_cand: float,
     return a / sr + t[int(np.argmax(d))]
 
 
+def _attack_in_band(xb: np.ndarray, sr: int, t_cand: float,
+                    before_s: float = 0.045, after_s: float = 0.008, win_s: float = 0.002,
+                    hop_s: float = 0.0005) -> float | None:
+    """Inicio del ataque buscado en ATTACK_BAND (click + knock del bombo). None si no hay un ataque claro.
+
+    Por qué en banda y no en la señal completa: con un bajo rodante (notas en cada semicorchea) la señal
+    completa está llena de graves que oscilan, y la "mayor subida" cae en cualquier ciclo del bajo o en la
+    entrada del sub, ~16 ms después del click (golden 01_voices-strlght, tarea 002).
+
+    La subida se mide contra el MÁXIMO de los 8 ms previos (no contra el instante anterior): un ataque real
+    supera todo lo que sonaba justo antes; una recuperación después de un pozo de nivel, no.
+    `xb` es la señal ya filtrada en ATTACK_BAND (fase cero), una sola vez para todo el tema.
+    """
+    a = max(0, int((t_cand - before_s) * sr))
+    b = min(len(xb), int((t_cand + after_s) * sr))
+    if b - a < int(0.006 * sr):
+        return None
+    t, rms = _moving_rms(xb[a:b], sr, win_s, hop_s=hop_s)
+    n = len(rms)
+    ahead, back = int(round(0.003 / hop_s)), int(round(0.008 / hop_s))
+    # after[i] = máx de los 3 ms siguientes; before[i] = máx de los 8 ms previos (rms ≥ 0: rellenar con 0 no cambia el máx)
+    after = sliding_window_view(np.concatenate([rms[1:], np.zeros(ahead)]), ahead)[:n - 1].max(axis=1)
+    before = sliding_window_view(np.concatenate([np.zeros(back), rms]), back + 1)[:n - 1].max(axis=1)
+    valid = after >= 0.5 * rms.max()      # solo subidas que llevan a un nivel alto (no ruiditos)
+    if not valid.any():
+        return None
+    score = np.where(valid, np.log10((after + 1e-7) / (before + 1e-7)), -np.inf)
+    k = int(np.argmax(score))
+    if score[k] < ATTACK_MIN_RISE:
+        return None
+    # el RMS centrado de win_s empieza a subir win_s/2 antes del ataque: se compensa
+    return a / sr + t[k] + win_s / 2
+
+
 def kick_attack(y: np.ndarray, sr: int, band=(40.0, 120.0), rel_threshold: float = 0.25,
                 level_floor: float = 0.12, min_ioi_s: float = 0.10, refine: bool = True) -> KickResult:
     """Ataques de bombo.
@@ -109,6 +147,14 @@ def kick_attack(y: np.ndarray, sr: int, band=(40.0, 120.0), rel_threshold: float
         return KickResult(np.array([]), np.array([]), env_t, env)
     times = env_t[np.array(keep)]
     if refine:
-        times = np.array([_refine_attack(y, sr, t) for t in times])
+        # primero en la banda del click/knock; si ahí no hay ataque claro (p. ej. un 808 sin click),
+        # el método anterior sobre la señal completa
+        sos = butter(2, ATTACK_BAND, btype="band", fs=sr, output="sos")
+        xb = sosfiltfilt(sos, y)   # después de la envolvente de graves: no sube el pico de memoria
+        refined = []
+        for t in times:
+            tb = _attack_in_band(xb, sr, t)
+            refined.append(tb if tb is not None else _refine_attack(y, sr, t))
+        times = np.array(refined)
     order = np.argsort(times)
     return KickResult(times[order], np.asarray(strength)[order], env_t, env)

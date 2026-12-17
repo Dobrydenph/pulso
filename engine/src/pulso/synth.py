@@ -25,6 +25,9 @@ class Case:
     bass: float = 0.0                # bajo en contratiempo (trampa para el filtro de graves)
     bass_sustain_s: float = 0.12
     pickup_roll: bool = False        # redoble en el último compás de la intro
+    kick_style: str = "classic"      # "layered": click + knock agudo y el sub llega ~16 ms después (techno moderno)
+    bass_pattern: str = "offbeat"    # "rolling": bajo en las tres semicorcheas que no son el beat
+    open_hat: float = 0.0            # hi-hat abierto en el contratiempo (agudos fuertes, cola larga)
     sr: int = 48000
     seed: int = 1
 
@@ -38,12 +41,31 @@ CASES = [
     # acumulada emborronaba el pico y la grilla caía en un alias (109,65 BPM). Ver tarea 001, bloque C.
     Case("extended_decimal_127_925", 127.925, main_bars=168, break_bars=16, drop_bars=192,
          bass=0.55, bass_sustain_s=0.18, clap=0.4),
+    # como 01_voices-strlght (golden): bombo con click adelantado al sub, bajo rodante en semicorcheas y
+    # hi-hat abierto en el contratiempo. Ahí auto se trababa en el contratiempo y techno llegaba 16 ms tarde.
+    Case("techno_rolling_layered_124", 124.0, kick_style="layered", bass_pattern="rolling", bass=1.4,
+         bass_sustain_s=0.10, clap=0.0, hats=0.1, open_hat=0.8),
 ]
 
 
 def _env(n, sr, attack_s, decay_s):
     t = np.arange(n) / sr
     return (1 - np.exp(-t / max(attack_s, 1e-5))) * np.exp(-t / decay_s)
+
+
+def kick_layered(sr, sub_delay_s=0.0165):
+    """Bombo en capas: click agudo + knock (400→150 Hz) en t=0, y el sub (55 Hz) entra sub_delay_s después."""
+    n = int(0.35 * sr)
+    t = np.arange(n) / sr
+    rng = np.random.default_rng(11)
+    click = rng.standard_normal(n) * np.exp(-t / 0.0015) * 0.6
+    f = 150 + 250 * np.exp(-t / 0.006)
+    knock = np.sin(2 * np.pi * np.cumsum(f) / sr) * _env(n, sr, 0.0003, 0.012) * 0.5
+    d = int(sub_delay_s * sr)
+    ts = np.arange(n - d) / sr
+    body = np.zeros(n)
+    body[d:] = np.sin(2 * np.pi * 55 * ts) * _env(n - d, sr, 0.004, 0.10) * 1.2
+    return click + knock + body
 
 
 def kick(sr):
@@ -93,7 +115,8 @@ def render(c: Case) -> tuple[np.ndarray, int, Truth]:
         j = min(len(y), i + len(sig))
         y[i:j] += gain * sig[: j - i]
 
-    K = kick(sr)
+    K = kick_layered(sr) if c.kick_style == "layered" else kick(sr)
+    ohat_s = noise_hit(sr, 0.20, (5000, 15000), 0.06, 9)
     clap_s = noise_hit(sr, 0.15, (900, 4000), 0.05, 3)
     hat_s = noise_hit(sr, 0.05, (6000, 14000), 0.012, 5)
     B = bass_note(sr, c.bass_sustain_s)
@@ -112,7 +135,11 @@ def render(c: Case) -> tuple[np.ndarray, int, Truth]:
                     add(K, t)
                     kicks.append(t)
                     if c.bass:
-                        add(B, t + period / 2, c.bass)
+                        steps = (0.25, 0.5, 0.75) if c.bass_pattern == "rolling" else (0.5,)
+                        for st in steps:
+                            add(B, t + st * period, c.bass)
+                    if c.open_hat:
+                        add(ohat_s, t + period / 2, c.open_hat)
                 if q in (1, 3) and (has_kick or name == "break"):
                     add(clap_s, t, c.clap)
                 add(hat_s, t + period / 2, c.hats)
