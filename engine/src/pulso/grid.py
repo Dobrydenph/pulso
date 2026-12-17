@@ -28,20 +28,31 @@ class GridFit:
         return self.t0 + np.arange(max(n, 0)) * self.period
 
 
+_HIST_CELLS = 2_000_000  # celdas (período × ataque) por bloque en _phase_hist_score
+
+
 def _phase_hist_score(times: np.ndarray, w: np.ndarray, periods: np.ndarray, bins: int = 64):
     """Para cada período: altura del pico del histograma (ponderado) de fases, y la fase del pico (s).
 
     Se usa el pico y no la resultante vectorial porque un bajo en contratiempo (fase 0,5) cancelaría
     la resultante del bombo. Con el pico, cada familia de golpes forma su propio pico y gana la más fuerte.
     """
-    ph = (times[None, :] / periods[:, None]) % 1.0
-    idx = np.minimum((ph * bins).astype(int), bins - 1)
-    H = np.zeros((len(periods), bins))
-    rows = np.repeat(np.arange(len(periods)), len(times))
-    np.add.at(H, (rows, idx.ravel()), np.tile(w, len(periods)))
-    Hs = H + 0.5 * (np.roll(H, 1, axis=1) + np.roll(H, -1, axis=1))  # suavizado circular
-    k = np.argmax(Hs, axis=1)
-    return Hs[np.arange(len(periods)), k] / w.sum(), (k + 0.5) / bins * periods
+    # Por bloques de períodos: la matriz períodos × ataques entera pesaba ~0,4 GB en un tema de 6 min.
+    # Cada bloque usa ~_HIST_CELLS celdas (~16 MB por arreglo), sea cual sea la duración del tema.
+    score = np.empty(len(periods))
+    peak = np.empty(len(periods), dtype=np.intp)
+    step = max(1, _HIST_CELLS // max(len(times), 1))
+    for s in range(0, len(periods), step):
+        p = periods[s:s + step]
+        idx = np.minimum((((times[None, :] / p[:, None]) % 1.0) * bins).astype(np.intp), bins - 1)
+        idx += (np.arange(len(p)) * bins)[:, None]             # una fila de `bins` casilleros por período
+        H = np.bincount(idx.ravel(), weights=np.broadcast_to(w, idx.shape).ravel(),
+                        minlength=len(p) * bins).reshape(len(p), bins)
+        Hs = H + 0.5 * (np.roll(H, 1, axis=1) + np.roll(H, -1, axis=1))  # suavizado circular
+        k = np.argmax(Hs, axis=1)
+        score[s:s + step] = Hs[np.arange(len(p)), k]
+        peak[s:s + step] = k
+    return score / w.sum(), (peak + 0.5) / bins * periods
 
 
 def fit_grid(times: np.ndarray, weights: np.ndarray | None = None,

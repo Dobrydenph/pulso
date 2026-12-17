@@ -378,3 +378,17 @@ def test_frame_to_ticks_exact_2997_at_3h():
     a = {"beats": [{"t": float(Fraction(n) / fr) + 0.003, "level": "beat"} for n in range(n0, n0 + 500)]}
     a = with_frames(a, "30000/1001", "previous")
     assert all(b["ticks"] == b["frame"] * per_frame.numerator for b in a["beats"])
+
+
+def test_encoder_offset_moves_kicks_with_grid(tmp_path, monkeypatch):
+    """Si se compensa el desfase del encoder, los bombos se corren junto con la grilla (si no, has_kick da todo False)."""
+    from pulso import audio_io
+    from pulso.analysis import analyze_file
+    y, sr, _ = render(CASES[0])
+    p = _write_wav(tmp_path / "a.wav", y, sr)
+    a = analyze_file(str(p))
+    monkeypatch.setitem(audio_io.ENCODER_OFFSET_S, ".wav", 0.050)
+    b = analyze_file(str(p))
+    assert sum(x["has_kick"] for x in b["beats"]) == sum(x["has_kick"] for x in a["beats"])
+    assert [(r["start_s"], r["end_s"]) for r in b["regions"]] == \
+           [(round(r["start_s"] + 0.05, 3), round(r["end_s"] + 0.05, 3)) for r in a["regions"]]

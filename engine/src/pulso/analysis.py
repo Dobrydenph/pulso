@@ -133,6 +133,8 @@ def analyze_file(path: str, preset: str = "auto", fps: str | None = None, align:
     a["cache_key"] = "sha256:" + hashlib.sha256(key.encode()).hexdigest()
     if off and a.get("tempo"):
         a["tempo"]["first_beat_s"] += off
+        # los bombos se corren igual que la grilla: has_kick y las regiones se recalculan con ellos
+        a["kick_onsets_s"] = [round(t + off, 6) for t in a["kick_onsets_s"]]
         a["source"]["encoder_offset_s"] = off
         a = rebuild_beats(a)
     if fps:
