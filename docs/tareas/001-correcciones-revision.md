@@ -61,6 +61,20 @@ fuera de la ventana fina `b0 ± 0,1`.
 - Si falla, el arreglo más simple: paso grueso de 0,01 BPM, o evaluar el histograma grueso sobre un tramo de
   60–90 s y refinar con el tema completo. Medir el tiempo: tema de 6 min < 3 s (criterio del PRD).
 
+**Resultado (hecho):** falla con el código viejo, y peor que lo previsto: no pierde precisión, **traba otro tempo**.
+Con paso grueso 0,05 (grilla real de bajo en contratiempo, `Case` de `synth.py`):
+
+| BPM real | 12 min | 15 min |
+|---|---|---|
+| 127,97 | ok | 149,30 BPM ✗ |
+| 127,925 (mitad de paso) | 109,65 BPM ✗ | 109,65 BPM ✗ |
+| 124,03 | 141,75 BPM ✗ | 141,75 BPM ✗ |
+| 140,01 | ok | ok |
+
+Arreglo: paso grueso 0,01 BPM (lo demás igual). Los 10 casos dan el BPM exacto, error máx 0,6 ms y "1" 100 %.
+Tiempo de `analyze_signal`: tema de 6 min 0,50 s; 15 min 1,5 s. Caso nuevo en `CASES`: `extended_decimal_127_925`
+(12 min). `algorithm_version` 0.1.2.
+
 ---
 
 ## Bloque D — Menores (una sola pasada, sin cambiar la detección)

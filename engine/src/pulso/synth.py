@@ -34,6 +34,10 @@ CASES = [
     Case("techno_offbeat_bass_132", 132.0, bass=0.55, bass_sustain_s=0.18, clap=0.4),
     Case("melodic_long_intro_122", 122.0, intro_bars=16, pickup_roll=True, clap=0.5, hats=0.2),
     Case("techno_rumble_140", 140.0, bass=0.7, bass_sustain_s=0.10, clap=0.3, offset_s=0.613),
+    # extended mix de 12 min con BPM decimal justo a mitad del paso grueso viejo (0,05): la deriva
+    # acumulada emborronaba el pico y la grilla caía en un alias (109,65 BPM). Ver tarea 001, bloque C.
+    Case("extended_decimal_127_925", 127.925, main_bars=168, break_bars=16, drop_bars=192,
+         bass=0.55, bass_sustain_s=0.18, clap=0.4),
 ]
 
 
