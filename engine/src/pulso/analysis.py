@@ -139,6 +139,10 @@ def rebuild_beats(a: dict) -> dict:
     q = math.floor(t["first_beat_s"] / period)   # si el primer beat se salió de [0, period)
     first = t["first_beat_s"] - q * period
     t["first_beat_s"] = first
+    # El beat i de antes es el beat i − q de ahora: los "1" y las frases tienen que quedar en los mismos tiempos.
+    # Si downbeat_offset + q cruza un borde de compás, ese compás de más (o de menos) se descuenta de las frases.
+    bar_shift = (m["downbeat_offset"] + q) // m["beats_per_bar"]   # // redondea hacia −∞
+    m["phrase_offset_bars"] = (m["phrase_offset_bars"] + bar_shift) % m["bars_per_phrase"]
     m["downbeat_offset"] = (m["downbeat_offset"] + q) % m["beats_per_bar"]
     t["bpm"] = round(60.0 / period, 4)
     times = first + np.arange(int(np.floor((dur - first) / period)) + 1) * period
@@ -205,13 +209,26 @@ def apply_correction(a: dict, op: str, **kw) -> dict:
     elif op == "shift":
         m["downbeat_offset"] = (m["downbeat_offset"] + int(kw["n"])) % bpb
     elif op == "double":
+        # Regla: double y half no mueven los inicios de frase (en segundos).
+        # double: cada compás se parte en dos (aparecen "1" nuevos en el medio) y la frase pasa a tener
+        # el doble de compases, así dura lo mismo. Sin perder información: half(double(a)) == a.
+        bpp = m["bars_per_phrase"]
+        d2 = m["downbeat_offset"] * 2            # el beat i de antes es el beat 2i de ahora
+        m["downbeat_offset"] = d2 % bpb
+        m["phrase_offset_bars"] = (2 * m["phrase_offset_bars"] + d2 // bpb) % (2 * bpp)
+        m["bars_per_phrase"] = 2 * bpp
         t["beat_period_s"] /= 2
-        m["downbeat_offset"] = (m["downbeat_offset"] * 2) % bpb
     elif op == "half":
-        # se conservan los "1": la nueva grilla arranca en un downbeat
-        t["first_beat_s"] += m["downbeat_offset"] * t["beat_period_s"]
+        # half: la nueva grilla arranca en un inicio de frase, así se conservan las frases y los "1"
+        # que caen sobre ellas. Si los compases por frase son pares, la frase pasa a tener la mitad
+        # (misma duración en segundos); si son impares, se mantiene y la frase dura el doble.
+        start = m["downbeat_offset"] + bpb * m["phrase_offset_bars"]   # índice de un beat de frase
+        t["first_beat_s"] += start * t["beat_period_s"]
         t["beat_period_s"] *= 2
         m["downbeat_offset"] = 0
+        m["phrase_offset_bars"] = 0
+        if m["bars_per_phrase"] % 2 == 0:
+            m["bars_per_phrase"] //= 2
     elif op == "nudge":
         t["first_beat_s"] += float(kw["ms"]) / 1000.0
     else:

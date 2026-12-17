@@ -51,8 +51,13 @@ Se aplican sobre `tempo` y `meter`, y se recalculan `beats`:
 |---|---|
 | `set_one_here(t)` | `first_beat_s` = beat de la grilla más cercano a `t`; ese beat pasa a ser downbeat y frase |
 | `shift(n)` | `downbeat_offset = (downbeat_offset + n) mod beats_per_bar` |
-| `double()` / `half()` | `beat_period_s` ÷2 / ×2 |
+| `double()` | `beat_period_s` ÷2; cada compás se parte en dos (aparecen "1" nuevos en el medio) y `bars_per_phrase` ×2: los inicios de frase quedan en los mismos segundos |
+| `half()` | `beat_period_s` ×2; la grilla nueva arranca en un inicio de frase (`downbeat_offset = phrase_offset_bars = 0` antes de normalizar) y `bars_per_phrase` ÷2 si es par. Garantía: `half(double(a))` da los mismos niveles en los mismos tiempos que `a` |
 | `nudge(ms)` | `first_beat_s += ms/1000` |
+
+Después de cada corrección, `first_beat_s` se normaliza a `[0, beat_period_s)`. Si se corre `q` beats,
+`downbeat_offset` y `phrase_offset_bars` se ajustan (con acarreo de compás) para que los "1" y las frases
+no se muevan en el tiempo.
 
 Las correcciones se guardan junto al `content_hash` (cache) para reaplicarse.
 

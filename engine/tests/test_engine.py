@@ -6,7 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from pulso.analysis import (analyze_signal, apply_correction, filter_density, parse_fps,
+from pulso.analysis import (analyze_signal, apply_correction, filter_density, parse_fps, rebuild_beats,
                             seconds_to_ticks, snap_to_frame, with_frames)
 from pulso.click_track import render_clicks
 from pulso.detectors import kick_attack
@@ -115,7 +115,9 @@ def test_double_half_roundtrip(house):
     h = apply_correction(d, "half")
     assert abs(h["tempo"]["beat_period_s"] - a["tempo"]["beat_period_s"]) < 1e-12
     ones = lambda z: [round(x["t"], 4) for x in z["beats"] if x["level"] != "beat"]
+    phrases = lambda z: [round(x["t"], 4) for x in z["beats"] if x["level"] == "phrase"]
     assert ones(h) == ones(a)
+    assert phrases(h) == phrases(a)
 
 
 def test_nudge_negative_keeps_downbeats(house):
@@ -124,6 +126,69 @@ def test_nudge_negative_keeps_downbeats(house):
     ones_a = np.array([x["t"] for x in a["beats"] if x["level"] != "beat"])
     ones_b = np.array([x["t"] for x in b["beats"] if x["level"] != "beat"])
     assert np.abs(_nearest_err(ones_b, ones_a[1:5] - 0.3)).max() < 1e-6
+    ph_a = np.array([x["t"] for x in a["beats"] if x["level"] == "phrase"])
+    ph_b = np.array([x["t"] for x in b["beats"] if x["level"] == "phrase"])
+    assert np.abs(_nearest_err(ph_b, ph_a[1:3] - 0.3)).max() < 1e-6
+
+
+# ---- correcciones sobre una grilla armada a mano (sin audio): se controla cada offset
+
+def _grid(first=0.1, period=0.5, downbeat_offset=0, phrase_offset_bars=0, bpb=4, bpp=8, dur=200.0):
+    a = {"tempo": {"beat_period_s": period, "first_beat_s": first, "confidence": 1.0},
+         "meter": {"beats_per_bar": bpb, "downbeat_offset": downbeat_offset,
+                   "bars_per_phrase": bpp, "phrase_offset_bars": phrase_offset_bars},
+         "source": {"duration_s": dur}, "kick_onsets_s": [], "corrections": []}
+    return rebuild_beats(a)
+
+
+def _assert_same_levels(a, b, dt=0.0, min_common=200):
+    """Cada beat de `b` que tenga par en `a` (en t − dt) tiene el mismo nivel."""
+    ta = np.array([x["t"] for x in a["beats"]])
+    la = [x["level"] for x in a["beats"]]
+    common = 0
+    for x in b["beats"]:
+        k = int(np.argmin(np.abs(ta - (x["t"] - dt))))
+        if abs(ta[k] - (x["t"] - dt)) < 1e-5:
+            assert x["level"] == la[k], f"t={x['t']}: {x['level']} ≠ {la[k]}"
+            common += 1
+    assert common >= min_common
+
+
+GRID_CASES = [(d, p) for d in range(4) for p in (0, 3, 7)]
+
+
+@pytest.mark.parametrize("d,p", GRID_CASES)
+@pytest.mark.parametrize("ms", [-300, -1700, 300, 2300])   # cruzan 1 o varios beats, y bordes de compás
+def test_nudge_keeps_downbeats_and_phrases(d, p, ms):
+    a = _grid(downbeat_offset=d, phrase_offset_bars=p)
+    b = apply_correction(a, "nudge", ms=ms)
+    assert 0 <= b["tempo"]["first_beat_s"] < b["tempo"]["beat_period_s"]
+    _assert_same_levels(a, b, dt=ms / 1000)
+
+
+@pytest.mark.parametrize("d,p", GRID_CASES)
+def test_shift_four_times_is_identity(d, p):
+    a = _grid(downbeat_offset=d, phrase_offset_bars=p)
+    b = a
+    for _ in range(4):
+        b = apply_correction(b, "shift", n=1)
+    assert b["meter"] == a["meter"]
+    assert [(x["t"], x["level"]) for x in b["beats"]] == [(x["t"], x["level"]) for x in a["beats"]]
+
+
+@pytest.mark.parametrize("first", [0.1, 0.4])            # 0.4 ≥ period/2: al duplicar se normaliza
+@pytest.mark.parametrize("d,p", GRID_CASES)
+def test_double_half_roundtrip_exact(first, d, p):
+    a = _grid(first=first, downbeat_offset=d, phrase_offset_bars=p)
+    dbl = apply_correction(a, "double")
+    # double conserva los "1" y las frases originales (se agregan downbeats en el medio, no frases)
+    ones = lambda z: {round(x["t"], 5) for x in z["beats"] if x["level"] != "beat"}
+    phr = lambda z: {round(x["t"], 5) for x in z["beats"] if x["level"] == "phrase"}
+    assert ones(a) <= ones(dbl)
+    assert phr(dbl) == phr(a)
+    h = apply_correction(dbl, "half")
+    assert [(round(x["t"], 5), x["level"]) for x in h["beats"]] == \
+           [(round(x["t"], 5), x["level"]) for x in a["beats"]]
 
 
 def test_density(house):
