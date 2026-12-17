@@ -3,6 +3,7 @@
 Cada etapa tiene criterio de salida. No se pasa a la siguiente sin cumplirlo.
 
 ## Etapa 0 — Validar el algoritmo en Python  ← ESTAMOS ACÁ
+**Retomar desde:** `docs/tareas/003-validacion-sin-marcas.md`, sección "▶ Retomar acá" (validar el "1" con Beat This!, sin marcas a mano).
 - [x] Motor base: 4 detectores, grilla, fase del compás, pista de click, métricas, benchmark.
 - [x] Suite de audio sintético con golpes en tiempos exactos (46 tests pasan).
 - [x] Resultado sintético: `kick_grid` 100 % en ±1 frame, error máx < 1 ms, "1" y frases correctos en los 4 casos

@@ -53,3 +53,31 @@ Consecuencias:
 
 Golden kick_grid (preset de cada meta.json): Voices =fr 56,2 / ±1fr 100 / "1" 100 · Fakie 100 / 100 / — ·
 Pine Needle 50 / 100 / "1" 100.
+
+## Comparación con BeatMarker (2026-12-17)
+
+El usuario pasó BeatMarker (plugin de samaBR85) por dos temas y exportó los marcadores desde Premiere
+(`/Volumes/Espacio de trabajo/Super audio analyzer/markers.csv` y `Tarea 3.csv`). Contra Pulso 0.1.4 a 25 fps:
+
+| Tema | BPM BM / Pulso | Beats | ±1 frame | BM − Pulso |
+|---|---|---|---|---|
+| Pine Needle Potion | 112,000 / 112,000 | 489 de 651 (al CSV le faltan los beats 4, 8, 12…) | 100 % | −8 ms, estable |
+| Ain't Enough | 116,000 / 116,000 | 356 / 356 | 100 % | −8 ms, estable |
+
+- La grilla coincide y no deriva. El desfase de ~8 ms es el mismo en los dos temas: parece una diferencia fija
+  entre motores (menos de ¼ de frame).
+- **BeatMarker no informa el compás**: la numeración `[BM] n` es un contador (arranca en 0 o en 1). No sirve
+  para validar el "1". Tampoco es verdad de terreno para el ataque: es otro algoritmo.
+- El "1" de Ain't Enough sigue sin confirmar (Pulso: primer "1" en 0:10,37, avisa "fase dudosa").
+
+## ▶ Retomar acá
+
+El usuario **no quiere marcar a mano**. Plan propuesto, pendiente de su OK:
+1. Verificar la licencia de **Beat This!** (CPJKU, ISMIR 2024): código **y** pesos. Si los pesos son
+   Non-Commercial, descartarlo.
+2. Si pasa: registrarlo `solo-dev` en `docs/licencias.md` y agregar en CLAUDE.md §1 la excepción
+   "modelo de referencia para validación, nunca importado desde `src/pulso`".
+3. Correr Beat This! y Pulso sobre los 44 temas y comparar dónde pone cada uno el "1".
+   Coinciden → tema validado. No coinciden → candidato a fallo del motor.
+4. Solo para los temas en desacuerdo: generar dos clicks con el "1" en lugares distintos y que el usuario
+   elija de oído (un clic por tema, no marcar).
