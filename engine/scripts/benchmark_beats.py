@@ -3,7 +3,7 @@
 Estructura esperada (ver docs/golden-dataset.md):
   <dataset>/<tema>/audio.(wav|mp3|m4a|aiff|flac)
   <dataset>/<tema>/markers.csv
-  <dataset>/<tema>/meta.json   {"fps": 25, ...}
+  <dataset>/<tema>/meta.json   {"fps": 25, "preset": "techno", ...}   (preset: auto si falta)
 
 Detectores:
   full_onsets   ataques en todo el espectro (librosa)
@@ -38,7 +38,7 @@ import numpy as np
 warnings.filterwarnings("ignore", message="Mean of empty slice")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from pulso.analysis import analyze_signal  # noqa: E402
+from pulso.analysis import PRESETS, analyze_signal  # noqa: E402
 from pulso.audio_io import encoder_offset_for, load_audio  # noqa: E402
 from pulso.detectors import full_beats, full_onsets, kick_attack  # noqa: E402
 from pulso.markers_io import read_markers  # noqa: E402
@@ -63,6 +63,9 @@ def run_track(d: Path) -> list[dict]:
         return []
     meta = json.loads((d / "meta.json").read_text()) if (d / "meta.json").exists() else {}
     fps = meta.get("fps", 25)
+    preset = meta.get("preset", "auto")
+    if preset not in PRESETS:
+        raise ValueError(f"{d.name}/meta.json: preset desconocido {preset!r} (opciones: {sorted(PRESETS)})")
     markers = read_markers(d / "markers.csv", fps)
     ref = np.array([m.t for m in markers])
     ref_db = np.array([m.t for m in markers if m.label.upper() in ("1", "F")])
@@ -73,8 +76,8 @@ def run_track(d: Path) -> list[dict]:
     dets = {}
     t = time.time(); dets["full_onsets"] = full_onsets(y, sr); dt_on = time.time() - t
     t = time.time(); dets["full_beats"] = full_beats(y, sr); dt_bt = time.time() - t
-    t = time.time(); kr = kick_attack(y, sr); dets["kick_attack"] = kr.times; dt_k = time.time() - t
-    t = time.time(); a = analyze_signal(y, sr); dt_g = time.time() - t
+    t = time.time(); kr = kick_attack(y, sr, band=PRESETS[preset]["band"]); dets["kick_attack"] = kr.times; dt_k = time.time() - t
+    t = time.time(); a = analyze_signal(y, sr, preset); dt_g = time.time() - t
     dets["kick_grid"] = np.array([b["t"] for b in a["beats"]])
     grid_db = np.array([b["t"] for b in a["beats"] if b["level"] != "beat"])
     times = {"full_onsets": dt_on, "full_beats": dt_bt, "kick_attack": dt_k, "kick_grid": dt_g}

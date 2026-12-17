@@ -269,3 +269,38 @@ def test_read_simple_csv(tmp_path):
     p.write_text("time_s,label\n0.5,1\n1.0,b\n")
     ms = read_markers(p)
     assert [(m.t, m.label) for m in ms] == [(0.5, "1"), (1.0, "b")]
+
+
+# ---------------------------------------------------------------- benchmark con meta.json real
+
+@pytest.mark.parametrize("fps", ["24000/1001", 25, "25"])
+def test_evaluate_accepts_fraction_fps(fps):
+    from pulso.metrics import evaluate
+    ref = np.arange(20) * 0.5
+    m = evaluate(ref + 0.020, ref, fps=fps)     # 20 ms tarde: dentro de 1 frame a 23,976 y a 25
+    assert m["pct_1fr"] == 100.0
+    m = evaluate(ref + 0.045, ref, fps=fps)     # 45 ms: más de 1 frame (41,7 / 40 ms)
+    assert m["pct_1fr"] == 0.0
+
+
+def test_benchmark_reads_meta_preset_and_fps(tmp_path):
+    import importlib.util
+    import json
+    import soundfile as sf
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_beats.py"
+    spec = importlib.util.spec_from_file_location("benchmark_beats", script)
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+
+    y, sr, truth = render(CASES[0])
+    d = tmp_path / "tema"
+    d.mkdir()
+    sf.write(d / "audio.wav", y, sr)
+    (d / "markers.csv").write_text("time_s,label\n" + "".join(f"{t:.6f},\n" for t in truth.beats[:64]))
+    (d / "meta.json").write_text(json.dumps({"fps": "30000/1001", "preset": "hiphop"}))
+    rows, (_, _, _, _, a) = bench.run_track(d)
+    assert a["preset"] == "hiphop"
+    assert a["meter"]["bars_per_phrase"] == 4          # el de hiphop, no el de auto (8)
+    grid = next(r for r in rows if r["detector"] == "kick_grid")
+    assert grid["pct_1fr"] == 100.0

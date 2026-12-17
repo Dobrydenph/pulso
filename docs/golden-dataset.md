@@ -36,7 +36,10 @@ data/golden/
   01_nombre-del-tema/
     audio.wav            (o .mp3 / .m4a)
     markers.csv
-    meta.json            {"fps": 25, "genre": "techno", "notes": "BeatEdit ancla en el 3"}
+    meta.json            {"fps": "25", "preset": "techno", "notes": "BeatEdit ancla en el 3"}
 ```
+- `fps`: el de la secuencia donde marcaste. Para no enteros usá fracción: `"24000/1001"`, `"30000/1001"`.
+- `preset`: `techno`, `house`, `melodic`, `hiphop` o `auto` (si falta, `auto`). El benchmark analiza con ese preset.
+
 Si el mismo tema está en varios formatos, carpetas separadas con el mismo `markers.csv`.
 `data/` no se sube al repo (está en `.gitignore`): son temas con derechos.

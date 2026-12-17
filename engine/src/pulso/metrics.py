@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .analysis import parse_fps
+
 
 def _nearest(det: np.ndarray, ref: np.ndarray) -> np.ndarray:
     """Error con signo (det - ref) del detector más cercano a cada referencia."""
@@ -35,10 +37,10 @@ def labeled_spans(ref: np.ndarray, gap_factor: float = 1.6) -> list[tuple[float,
     return spans
 
 
-def evaluate(det, ref, fps: float = 25.0, tol_s: float = 0.070) -> dict:
+def evaluate(det, ref, fps="25", tol_s: float = 0.070) -> dict:
     det = np.sort(np.asarray(det, float))
     ref = np.sort(np.asarray(ref, float))
-    frame = 1.0 / float(fps)
+    frame = float(1 / parse_fps(fps))   # acepta 25, "25", "24000/1001"
     err = _nearest(det, ref)
     within_frame = np.abs(err) <= frame
     hit = np.abs(err) <= tol_s
