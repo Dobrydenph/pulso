@@ -89,13 +89,16 @@ def _refine_attack(y: np.ndarray, sr: int, t_cand: float,
 
 
 def _attack_in_band(xb: np.ndarray, sr: int, t_cand: float,
-                    before_s: float = 0.045, after_s: float = 0.008, win_s: float = 0.002,
+                    before_s: float = 0.080, after_s: float = 0.008, win_s: float = 0.002,
                     hop_s: float = 0.0005) -> float | None:
     """Inicio del ataque buscado en ATTACK_BAND (click + knock del bombo). None si no hay un ataque claro.
 
     Por qué en banda y no en la señal completa: con un bajo rodante (notas en cada semicorchea) la señal
     completa está llena de graves que oscilan, y la "mayor subida" cae en cualquier ciclo del bajo o en la
     entrada del sub, ~16 ms después del click (golden 01_voices-strlght, tarea 002).
+
+    La ventana mira 80 ms hacia atrás del candidato de graves: si el sub entra tarde y sube lento, el candidato
+    aparece hasta ~72 ms después del click (golden 02_fakie-dj-eely con la banda angosta de techno).
 
     La subida se mide contra el MÁXIMO de los 8 ms previos (no contra el instante anterior): un ataque real
     supera todo lo que sonaba justo antes; una recuperación después de un pozo de nivel, no.

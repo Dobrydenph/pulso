@@ -12,7 +12,9 @@ Cada etapa tiene criterio de salida. No se pasa a la siguiente sin cumplirlo.
       `meta.json` real, paso grueso de BPM 0,01 (caso de 12 min), menores. 148 tests pasan. `algorithm_version` 0.1.2.
 - [ ] Armar golden dataset de 10–15 temas reales (ver `golden-dataset.md`).
       Primer tema: `01_voices-strlght` (techno 124). Tarea 002 hecha: ataque del bombo y fase corregidos
-      (`kick_grid` ±1 frame 100 % con todos los presets, era 0 % con `auto`). Faltan 9–14 temas.
+      (`kick_grid` ±1 frame 100 % con todos los presets, era 0 % con `auto`).
+      Segundo tema: `02_fakie-dj-eely` (138, sub retrasado): `techno` llegaba 48 ms tarde, corregido (0.1.4).
+      Faltan 8–13 temas.
 - [ ] Incluir 2–3 temas también en MP3 y AAC para medir el desfase contra Premiere.
 - [ ] Correr benchmark y ajustar.
 

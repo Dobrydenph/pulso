@@ -28,6 +28,7 @@ class Case:
     kick_style: str = "classic"      # "layered": click + knock agudo y el sub llega ~16 ms después (techno moderno)
     bass_pattern: str = "offbeat"    # "rolling": bajo en las tres semicorcheas que no son el beat
     open_hat: float = 0.0            # hi-hat abierto en el contratiempo (agudos fuertes, cola larga)
+    sub_delay_s: float = 0.0165      # solo "layered": cuánto después del click entra el sub
     sr: int = 48000
     seed: int = 1
 
@@ -45,6 +46,10 @@ CASES = [
     # hi-hat abierto en el contratiempo. Ahí auto se trababa en el contratiempo y techno llegaba 16 ms tarde.
     Case("techno_rolling_layered_124", 124.0, kick_style="layered", bass_pattern="rolling", bass=1.4,
          bass_sustain_s=0.10, clap=0.0, hats=0.1, open_hat=0.8),
+    # como 02_fakie-dj-eely (golden): en el tema real el sub sube lento y el candidato de graves aparece hasta
+    # +72 ms después del click, fuera de la ventana de búsqueda (45 ms). Acá se reproduce esa distancia con un
+    # sub que entra 70 ms después (en el sintético el candidato cae justo donde entra el sub).
+    Case("delayed_sub_138", 138.0, kick_style="layered", sub_delay_s=0.070, clap=0.5, hats=0.15),
 ]
 
 
@@ -115,7 +120,7 @@ def render(c: Case) -> tuple[np.ndarray, int, Truth]:
         j = min(len(y), i + len(sig))
         y[i:j] += gain * sig[: j - i]
 
-    K = kick_layered(sr) if c.kick_style == "layered" else kick(sr)
+    K = kick_layered(sr, c.sub_delay_s) if c.kick_style == "layered" else kick(sr)
     ohat_s = noise_hit(sr, 0.20, (5000, 15000), 0.06, 9)
     clap_s = noise_hit(sr, 0.15, (900, 4000), 0.05, 3)
     hat_s = noise_hit(sr, 0.05, (6000, 14000), 0.012, 5)

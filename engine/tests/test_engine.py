@@ -60,6 +60,19 @@ def test_no_kick_regions_detected(case):
         assert any(rs <= s + 0.05 and abs(re - e) < 0.6 for rs, re in regions), (s, e, regions)
 
 
+def test_grid_same_for_all_presets(case):
+    """Dónde cae el golpe no puede depender del preset (golden: Voices y Fakie fallaban con alguno)."""
+    from pulso.analysis import PRESETS
+    c, y, sr, truth, _ = case
+    for name, cfg in PRESETS.items():
+        lo, hi = cfg["bpm_range"]
+        if not lo <= c.bpm < hi:
+            continue
+        a = analyze_signal(y, sr, name)
+        err = _nearest_err([b["t"] for b in a["beats"]], truth.beats)
+        assert np.abs(err).max() < 0.002, f"preset {name}: error máx {np.abs(err).max()*1000:.1f} ms"
+
+
 def test_kick_attack_silent_in_breaks(case):
     _, y, sr, truth, _ = case
     kr = kick_attack(y, sr)

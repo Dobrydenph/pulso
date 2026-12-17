@@ -40,6 +40,14 @@ Grilla − ataque físico: +16,7 → **+0,2 ms**. Contra las marcas manuales que
 ataque físico (18 en el frame, 11 un frame antes, 3 uno después): ese 44 % es error de marcado, no de Pulso.
 Sintético: `kick_grid` 100 % sin cambios. Tema de 6 min: 0,51 s.
 
+## Segundo tema: `02_fakie-dj-eely` (138 BPM, sub que entra ~37 ms después del click y sube lento)
+
+Con la banda angosta del preset `techno` (40–110 Hz) el candidato de graves aparecía hasta +72 ms después del
+click, fuera de la ventana de búsqueda de 45 ms: la grilla quedaba 48 ms tarde (1–2 frames). Con `auto` acertaba.
+Arreglo: la búsqueda del ataque en banda mira 80 ms hacia atrás (65 ms no alcanzaba; 80 y 95 sí, sin regresiones).
+Caso sintético `delayed_sub_138` y test nuevo `test_grid_same_for_all_presets`: dónde cae el golpe no puede
+depender del preset. `algorithm_version` 0.1.4. Fakie con `techno`: =fr 0 → **100 %**, ±1fr 66,7 → **100 %**.
+
 ## Abierto
 
 - **Un solo tema real.** No dar el arreglo por validado hasta tener 2–3 temas más de techno y alguno de house.
