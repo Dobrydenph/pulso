@@ -65,7 +65,9 @@ def fit_grid(times: np.ndarray, weights: np.ndarray | None = None,
     w = w ** 2  # los ataques fuertes (bombo) mandan sobre los débiles (bajo, ruido)
 
     lo, hi = bpm_range
-    bpms = np.arange(lo, hi, 0.01)
+    # Primero se ubica el BPM en pasos gruesos; el refinamiento posterior mantiene
+    # la resolución final de 0,002 BPM.
+    bpms = np.arange(lo, hi, 0.02)
     score, _ = _phase_hist_score(times, w, 60.0 / bpms, bins=48)
     b0 = bpms[int(np.argmax(score))]
     bpms = np.arange(b0 - 0.1, b0 + 0.1, 0.002)
